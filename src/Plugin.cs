@@ -188,8 +188,12 @@ namespace ValPerfPatcher
                 new ConfigDescription("At most how often a floating crate, log or dropped item you own is sent again while it bobs on waves (a sudden move of over 1 m or 20 degrees still goes at once). 0 = no limit, only the step above.", new AcceptableValueRange<float>(0f, 30f)));
             FloatingSyncDeadbandFix.UpdatesPerSecond = floatRate.Value;
             floatRate.SettingChanged += (_, __) => FloatingSyncDeadbandFix.UpdatesPerSecond = floatRate.Value;
+            var fishRate = Config.Bind("Base game", "Fish updates per second", 5f,
+                new ConfigDescription("At most how often a swimming fish your game controls is sent again (the game: about 25 times). One that turns or darts more than 15 cm off its expected path is sent at once; hooked, jumping and stranded fish are not limited. 0 = no limit.", new AcceptableValueRange<float>(0f, 30f)));
+            FloatingSyncDeadbandFix.FishUpdatesPerSecond = fishRate.Value;
+            fishRate.SettingChanged += (_, __) => FloatingSyncDeadbandFix.FishUpdatesPerSecond = fishRate.Value;
             Apply("Base game: floating objects sent less often", null,
-                "Crates, logs and dropped items floating in water move a little on every frame, and the game sends each one to the server again every time (20-26 times a second each; a dozen floating crates near a base were about 60 KB/s of upload for one player). Send one again only once it has moved 'Floating object sync step cm' (under Base game), turned 2 degrees or changed speed by 0.1 m/s from what was last sent, and at most 'Floating object updates per second' times a second while it bobs on waves. Creatures, ships, carts and fish are not affected.",
+                "Crates, logs and dropped items floating in water move a little on every frame, and the game sends each one to the server again every time (20-26 times a second each; a dozen floating crates near a base were about 60 KB/s of upload for one player). Send one again only once it has moved 'Floating object sync step cm' (under Base game), turned 2 degrees or changed speed by 0.1 m/s from what was last sent, and at most 'Floating object updates per second' times a second while it bobs on waves. Swimming fish are limited the same way ('Fish updates per second'). Creatures, ships and carts are not affected.",
                 () => FloatingSyncDeadbandFix.Apply(harmony, Logger));
 
             Apply("Base game: creature walk and turn speeds sent less often", null,
@@ -207,6 +211,10 @@ namespace ValPerfPatcher
             Apply("Base game: no breeding error for creatures that cannot be tamed", null,
                 "Every few seconds the game checks each creature that can breed, starting with whether it is tamed. Some mod creatures (Bestiary's fox) can breed but cannot be tamed, so that check fails with an error, every 30 s for every such creature near you. Only tamed creatures breed, so these are skipped instead. Same result, no errors.",
                 () => UntameableProcreationFix.Apply(harmony));
+
+            Apply("Base game: mod smoke puffs fade again", null,
+                "Since Valheim 1.0.32 every smoke puff draws itself. A mod's puff made for an older version (Bestiary's fire drake attack) has nothing to draw, so it fails with an error and then stays where it is, invisible, until you leave the area. Such a puff gets the game's own smoke look, so it shows, rises and fades as before.",
+                () => SmokePuffRendererFix.Apply(harmony, Logger));
 
             var snowCap = Config.Bind("Snow", "Snow cap percent", 10f,
                 new ConfigDescription("How tall snow on capped pieces may get, as a share of the game's full snow height. 100 = no cap, 0 = no snow on capped pieces. " +

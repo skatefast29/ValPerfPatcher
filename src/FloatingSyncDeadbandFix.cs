@@ -13,7 +13,7 @@ namespace ValPerfPatcher
     /// and every such write raises the ZDO's revision, so the object is sent to the server again. Floating physics
     /// moves a crate, log or dropped item in the water a little on every frame, so each one is sent 20-26 times a
     /// second (12 floating cargo crates: about 60 KB/s of upload).
-    /// For owned objects with a Floating component that are not creatures, ships, carts, fish or projectiles, this
+    /// For owned objects with a Floating component that are not creatures, ships, carts or projectiles, this
     /// skips the write while the value is still within a small step of what the ZDO already holds: OwnerSync's own
     /// "unchanged since last frame" checks are made to pass (prefix setting the cached values / clearing hasChanged),
     /// so the method's code is not changed and ValheimCommunityPatch's transpiler on it (creatures only) is unaffected.
@@ -23,20 +23,27 @@ namespace ValPerfPatcher
     /// every frame and was still sent about 27 times a second. So after a write the object is held for 1/UpdatesPerSecond
     /// seconds (position, velocity, rotation and, if synced, body velocity), unless it moved over BigStep or turned over
     /// BigAngle from what was sent (a hit, a fall). Other games interpolate between updates, so it looks the same there.
+    /// Fish swim all the time, so each was sent about 25 times a second as well (21 of 90 KB/s at a base by the water).
+    /// They get the same treatment with their own limit (FishUpdatesPerSecond), since other games carry a fish on along
+    /// its last sent speed; one that strays over FishDrift from that path (a turn, a dart away) is sent at once. A hooked fish and one out of the water (jumping, stranded) are left to the game.
     /// </summary>
     internal static class FloatingSyncDeadbandFix
     {
         internal static float PositionStep = 0.05f;
         internal static float UpdatesPerSecond = 5f;
+        internal static float FishUpdatesPerSecond = 5f;
         private const float VelocityStep = 0.1f;
         private const float AngleStep = 2f;
         private const float BigStep = 1f;
         private const float BigAngle = 20f;
+        private const float FishDrift = 0.15f;
 
         private sealed class State
         {
             public bool Floater;
+            public Fish Fish; // null for everything else
             public float NextWrite;
+            public float LastWrite;
         }
 
         // Handed from the prefix to the postfix: the ZDO revision before the call, and whether body velocity was switched off.
@@ -58,7 +65,7 @@ namespace ValPerfPatcher
         private static AccessTools.FieldRef<ZSyncTransform, Vector3> _velocityCached;
 
         // Writes skipped, held and let through, logged once for the first minute with floating objects nearby.
-        private static int _skipped, _sent, _held;
+        private static int _skipped, _sent, _held, _fishHeld;
         private static bool _reported;
         private static float _nextReport;
         private static ManualLogSource _log;
@@ -107,9 +114,10 @@ namespace ValPerfPatcher
             {
                 state = new State
                 {
+                    Fish = sync.GetComponent<Fish>(),
                     Floater = sync.m_syncPosition && !sync.m_characterParentSync && _body(sync) != null && _character(sync) == null &&
                               _projectile(sync) == null && sync.GetComponent<Floating>() != null && sync.GetComponent<Ship>() == null &&
-                              sync.GetComponent<Vagon>() == null && sync.GetComponent<Fish>() == null
+                              sync.GetComponent<Vagon>() == null
                 };
                 States.Add(sync, state);
             }
@@ -119,9 +127,12 @@ namespace ValPerfPatcher
         private static void Prefix(ZSyncTransform __instance, out CallState __state)
         {
             __state = default;
-            if (PositionStep <= 0f && UpdatesPerSecond <= 0f) return;
+            if (PositionStep <= 0f && UpdatesPerSecond <= 0f && FishUpdatesPerSecond <= 0f) return;
             var state = GetState(__instance);
             if (!state.Floater) return;
+            var isFish = (object)state.Fish != null;
+            if (isFish && (FishUpdatesPerSecond <= 0f || state.Fish.IsHooked() || state.Fish.IsOutOfWater())) return;
+            var rate = isFish ? FishUpdatesPerSecond : UpdatesPerSecond;
             var nview = _nview(__instance);
             var zdo = nview.GetZDO();
             // Not owned, or ownership just arrived (OwnerSync then moves the object to the ZDO first): leave it to the game.
@@ -134,8 +145,9 @@ namespace ValPerfPatcher
             var position = body.position;
 
             // Rate limit: within the hold after a write, write nothing unless the object jumped (hit, fell, was moved).
-            if (UpdatesPerSecond > 0f && Time.time < state.NextWrite &&
-                (position - zdo.GetPosition()).sqrMagnitude < BigStep * BigStep &&
+            if (rate > 0f && Time.time < state.NextWrite &&
+                (isFish ? OnSentPath(zdo, position, Time.time - state.LastWrite)
+                        : (position - zdo.GetPosition()).sqrMagnitude < BigStep * BigStep) &&
                 (!__instance.m_syncRotation || Quaternion.Angle(body.rotation, zdo.GetRotation()) < BigAngle))
             {
                 _positionCached(__instance) = position;
@@ -146,7 +158,11 @@ namespace ValPerfPatcher
                     __instance.m_syncBodyVelocity = false;
                     __state.RestoreBodyVelocity = true;
                 }
-                if (!_reported) _held++;
+                if (!_reported)
+                {
+                    if (isFish) _fishHeld++;
+                    else _held++;
+                }
                 Report();
                 return;
             }
@@ -180,24 +196,36 @@ namespace ValPerfPatcher
         {
             if (!__state.Tracked) return;
             if (__state.RestoreBodyVelocity) __instance.m_syncBodyVelocity = true;
-            if (UpdatesPerSecond <= 0f) return;
+            var state = GetState(__instance);
+            var rate = (object)state.Fish != null ? FishUpdatesPerSecond : UpdatesPerSecond;
+            if (rate <= 0f) return;
             var zdo = _nview(__instance).GetZDO();
-            // Something was written this frame (the object will be sent): hold it for the next 1/UpdatesPerSecond s.
+            // Something was written this frame (the object will be sent): hold it for the next 1/rate s.
             if (zdo != null && zdo.DataRevision != __state.Revision)
-                GetState(__instance).NextWrite = Time.time + 1f / UpdatesPerSecond;
+            {
+                state.LastWrite = Time.time;
+                state.NextWrite = Time.time + 1f / rate;
+            }
+        }
+
+        // Where other games draw it by now (ZSyncTransform.SyncPosition: last sent position + speed * time) is close enough.
+        private static bool OnSentPath(ZDO zdo, Vector3 position, float age)
+        {
+            var shown = zdo.GetPosition() + zdo.GetVec3(ZDOVars.s_velHash, Vector3.zero) * age;
+            return (position - shown).sqrMagnitude < FishDrift * FishDrift;
         }
 
         private static void Report()
         {
             if (_reported || Time.time < _nextReport) return;
-            if (_nextReport > 0f && _skipped + _sent + _held > 0)
+            if (_nextReport > 0f && _skipped + _sent + _held + _fishHeld > 0)
             {
                 // Once per session: enough to see the fix working without adding a line every minute.
-                _log.LogInfo($"Floating objects: {_sent} position updates sent, {_skipped} skipped as too small, {_held} held by the " +
-                             "updates-per-second limit in the first minute with floating objects nearby.");
+                _log.LogInfo($"Floating objects and fish: {_sent} position updates sent, {_skipped} skipped as too small, {_held + _fishHeld} held by the " +
+                             $"updates-per-second limits ({_fishHeld} for fish) in the first minute with floating objects nearby.");
                 _reported = true;
             }
-            _skipped = _sent = _held = 0;
+            _skipped = _sent = _held = _fishHeld = 0;
             _nextReport = Time.time + 60f;
         }
     }
