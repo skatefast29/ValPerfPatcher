@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.34
+
+- Simpler README and changelog. No changes to the fixes.
+
 ## 1.0.33
 
 - Floating crates, logs and items are sent at most 5 times a second (setting `Floating object updates per second`).
