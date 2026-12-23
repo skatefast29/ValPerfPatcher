@@ -2,9 +2,9 @@
 
 ## 1.0.33
 
-- Floating objects fix: crates, logs and items bobbing on waves are sent at most 5 times a second (new setting `Floating object updates per second`).
-- The same fix now covers swimming fish: about a third of the updates (new setting `Fish updates per second`).
-- New fix: smoke from mods made before Valheim 1.0.32 (Bestiary's fire drake attack) no longer errors and stays behind invisibly.
+- Floating crates, logs and items are sent at most 5 times a second (setting `Floating object updates per second`).
+- Swimming fish are sent about a third as often (setting `Fish updates per second`).
+- New fix: old mod smoke (Bestiary's fire drake) no longer errors and stays behind on Valheim 1.0.32.
 
 ## 1.0.32
 

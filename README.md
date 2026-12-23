@@ -29,7 +29,7 @@ Biggest gain first in each table. "Not speed" = a glitch or error fix.
 | Reuse gamepad button names (Jotunn) | `"Joy!" + name` builds a new string ~80 times per frame | One cached string per button. |
 | Distance check without garbage | The game's "near the player?" check allocates an array per call (~640 KB every 2 s) | Same result without the array. Steps aside for Valheim Community Patch 0.35+. |
 | Throttle static ground checks | Every rock and stump raycasts for ground every 0.3 s (~85 per frame) | After an unchanged check, wait ~2 s (`Static object ground check interval`). |
-| Floating objects and fish sent less often | Floating crates, logs, items and swimming fish are re-sent 20-26 times a second each | Sent again only after moving 5 cm, turning 2° or changing speed, and at most 5 times a second on waves (`Floating object updates per second`, `Fish updates per second`). Fish that turn or dart are sent at once. Upload near crates: 198 -> 34 KB/s. |
+| Floating objects and fish sent less often | Floating crates, logs, items and fish are re-sent about 20 times a second each | Sent about 5 times a second, at once after a sudden move (`Floating object updates per second`, `Fish updates per second`). Upload near crates: 198 -> 34 KB/s. |
 | Creature walk and turn speeds sent less often | Tiny speed wobbles re-send a creature ~10 times a second | Re-sent only after a change of 0.1. |
 | No stacked copies in new areas | Some mod vegetation (RtD Ocean) puts several plants on the same spot | One plant per group in newly generated areas. |
 | Remove stacked mod plants (off by default) | Areas generated earlier keep their stacked copies | Deletes the extra copies in areas you own (`World: remove stacked mod plants`). Changes the world. |
@@ -41,7 +41,7 @@ Biggest gain first in each table. "Not speed" = a glitch or error fix.
 | Hide sea creatures stuck above water | Multiplayer: creatures left mid-jump hang above the water | Not drawn until they move. Not speed. |
 | Hide fish stuck in the air | Same for fish | Not drawn until they move. Not speed. |
 | No breeding error for untameable creatures | Creatures that breed but can't be tamed (Bestiary's fox) error every 30 s | Skipped; only tamed creatures breed anyway. |
-| Mod smoke puffs fade again | Smoke from mods made before Valheim 1.0.32 (Bestiary's fire drake attack) errors and stays behind, invisible | Gets the game's own smoke look, so it rises and fades. |
+| Mod smoke fades again | Old mod smoke (Bestiary's fire drake) errors and stays behind, invisible, since Valheim 1.0.32 | Uses the game's own smoke look, so it rises and fades. Not speed. |
 | Snow cap on objects | Snow on stations and furniture grows into tall pillars (worse with Seasonality) | Capped at 10% height (settings under `Snow`); building parts unchanged. Not speed. |
 | Shared favourites | Quick Stack, AzuAutoStore, AzuExtendedPlayerInventory each keep their own favourites copy | All use one set, so a star shows everywhere at once. Not speed. |
 | Other players on top of the map | Player icons get hidden under pins made later | Moved to the top (portal icons stay above while TargetPortal's map is open). Not speed. |
